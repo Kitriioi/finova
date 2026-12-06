@@ -29,20 +29,20 @@ Nowoczesna, responsywna (**Mobile-First**) aplikacja full-stack (**React + Vite 
 - **Pełna izolacja kont w bazie SQLite** — każdy użytkownik posiada własne, odizolowane rekordy powiązane z `user_id` (budżet, szablony, kursy walut, majątek netto).
 - **Tryb dyskretny** — przycisk oka w górnym pasku jednym kliknięciem maskuje wszystkie kwoty w aplikacji na `•••• PLN`.
 
-### 2. Widok miesięczny (Bento Grid — 5 kolumn)
-- **Interaktywny wykres pierścieniowy (Donut Chart)** obrazujący rozdysponowanie środków w danym miesiącu (*Opłaty stałe* vs *Rachunki* vs *Wydatki inne* vs *Inwestycje / Zaoszczędzono*).
-- **Karta podsumowania finansowego:**
-  - **Saldo całkowite** — skumulowany stan środków z poprzednich miesięcy i bieżącego okresu.
-  - **Do zapłaty w tym miesiącu** — automatyczna suma nieopłaconych pozycji z *Opłat stałych* i *Rachunków*.
-  - **Wskaźnik kondycji finansowej 50 / 30 / 20** (Stałe i rachunki ≤50%, Wydatki inne ≤30%, Inwestycje ≥20%).
-  - **Alert deficytu** — neonowe ostrzegawcze obramowanie karty, gdy wydatki przekroczą wpływy.
-- **Poduszka bezpieczeństwa (Runway)** — wylicza, przez ile miesięcy utrzymasz stałe koszty życia bez nowych wpływów.
-- **5 kategorii budżetu** (5 kolumn na desktopie / 5 zakładek pod kciuk na smartfonie):
-  1. **Opłaty stałe** (raty, kredyt, leasing) — z checkboxem `Opłacone`.
-  2. **Rachunki** (prąd, woda, internet, telefon) — z checkboxem `Opłacone`.
-  3. **Wydatki inne** (codzienne zakupy, życie, rozrywka) — z szybkimi tagami (`#jedzenie`, `#auto`, `#zdrowie`, `#zakupy`, `#rozrywka`).
-  4. **Wpływy** (wynagrodzenie, premie, przychody).
-  5. **Inwestycje / Zaoszczędzono** (konkretne instrumenty i konta, np. ETF, obligacje, lokaty).
+### 2. Widok miesięczny (Bento Grid — 4 kolumny, niezależny reset miesięczny)
+- **Niezależne rozliczanie miesiąca** — każdy miesiąc startuje od `0,00 zł` i liczy bilans wyłącznie ze swoich wpisów (nadwyżki i oszczędności z poprzednich miesięcy nie przechodzą jako wolna gotówka do kolejnego miesiąca; skumulowane dane znajdują się w *Podsumowaniu rocznym* oraz *Majątku Netto*).
+- **Interaktywny wykres pierścieniowy (Donut Chart)** obrazujący rozdysponowanie środków w danym miesiącu (*Wydatki stałe* vs *Wydatki bieżące* vs *Oszczędności / Inwestycje*).
+- **Karta podsumowania miesiąca:**
+  - **Wolna gotówka w tym miesiącu** (`Wpływy − Wydatki − Inwestycje`).
+  - **Do zapłaty (stałe)** — automatyczna suma nieopłaconych pozycji z *Wydatków stałych*.
+  - **Wskaźnik kondycji finansowej 50 / 30 / 20** (Stałe ≤50%, Bieżące ≤30%, Inwestycje ≥20%).
+  - **Alert deficytu** — neonowe ostrzegawcze obramowanie karty, gdy wydatki i inwestycje przekroczą wpływy.
+- **Poduszka bezpieczeństwa (Runway)** — wylicza, przez ile miesięcy utrzymasz wydatki stałe bez nowych wpływów.
+- **4 kategorie budżetu** (4 kolumny na desktopie / 4 zakładki pod kciuk na smartfonie):
+  1. **Wydatki stałe** (raty kredytów, leasing, czynsz, prąd, internet, subskrypcje) — z checkboxem `Opłacone`.
+  2. **Wydatki bieżące** (zakupy, jedzenie, paliwo, wyposażenie domu, rozrywka) — z szybkimi tagami (`#jedzenie`, `#auto`, `#zdrowie`, `#zakupy`, `#dom`, `#rozrywka`).
+  3. **Wpływy** (wynagrodzenie, premie, inne przychody).
+  4. **Oszczędności / Inwestycje** (odkładana gotówka, ETF, obligacje, akcje — automatycznie zasilające *Majątek Netto*).
 
 ### 3. Inteligentne wprowadzanie danych
 - **Szybki kalkulator w polu kwoty** — obsługa działań arytmetycznych (np. `120 + 45.50`, `3 * 49,99`) automatycznie przeliczanych na wynik w PLN.
@@ -55,16 +55,18 @@ Nowoczesna, responsywna (**Mobile-First**) aplikacja full-stack (**React + Vite 
 - **Symulator końca roku i Runway** — prognoza stanu konta w grudniu na podstawie dotychczasowego tempa.
 - **Gdzie ucieka kasa — TOP 5 tagów** — ranking podkategorii `#tag` w roku oraz porównanie wybranego miesiąca ze średnią z ostatnich 6 miesięcy.
 - **Interaktywny wykres słupkowy** porównujący wpływy, wydatki oraz inwestycje w 12 miesiącach.
-- **Tabela 12 miesięcy** (`Miesiąc | Wpływy | Opłaty stałe | Rachunki | Wydatki inne | Inwest. / Zaoszcz. | Bilans`) z przejściem do szczegółów po kliknięciu wiersza.
+- **Tabela 12 miesięcy** (`Miesiąc | Wpływy | Wydatki stałe | Wydatki bieżące | Oszczęd. / Inwest. | Bilans`) z przejściem do szczegółów po kliknięciu wiersza.
 
 ### 5. Zakładka „Majątek Netto” (Net Worth Tracker)
-- **Portfel Aktywów i Pasywów** (konta, ETF-y, akcje, obligacje, krypto, złoto vs kredyty i zobowiązania) z obsługą wielu walut.
-- **Wskaźnik zadłużenia (%)** oraz **Krzywa wzrostu majątku netto** zapisywana miesiąc po miesiącu.
+- **Saldo początkowe środków** — wpisanie aktualnego stanu gotówki / konta na start bez konieczności uzupełniania historii ze starych miesięcy.
+- **Automatyczna synchronizacja z budżetem** — każda wpłata w kolumnie *Oszczędności / Inwestycje* (np. `ETF S&P 500`, `Obligacje`) automatycznie zasila i sumuje wartość odpowiedniego aktywa w *Majątku Netto*.
+- **Portfel Aktywów i Pasywów** (z obsługą wielu walut), **Wskaźnik zadłużenia (%)** oraz **Krzywa wzrostu majątku netto**.
 
-### 6. Wyszukiwarka, import z banku i kopia zapasowa
+### 6. Wyszukiwarka, import z banku, backup i reset danych
 - **Wyszukiwarka globalna** (przycisk *Szukaj* lub skrót `Cmd/Ctrl + K`) — przeszukiwanie wpisów i tagów w wybranym roku lub całej historii wraz z podsumowaniem łącznej kwoty.
-- **Import z wyciągu bankowego (CSV)** — automatyczne wykrywanie separatora, mapowanie kolumn (*Data*, *Opis*, *Kwota*) i podpowiadanie kategorii (mBank, ING, PKO, Revolut i inne).
+- **Import z wyciągu bankowego (CSV, m.in. Pekao, mBank, ING, PKO, Revolut)** — uproszczona kategoryzacja (wszystkie ujemne → *Wydatki bieżące*, dodatnie → *Wpływy*, nigdy automatycznie do *Oszczędności / Inwestycji*) oraz tabela podglądu z możliwością zmiany kolumny przed zatwierdzeniem.
 - **Eksport CSV** (UTF-8 z BOM, gotowy pod polskiego Excela) oraz pełny **Backup JSON** (*Pobierz backup* / *Wgraj backup*).
+- **Reset danych do zera** — przycisk w górnym pasku i narzędziach z podwójnym potwierdzeniem, czyszczący wszystkie wpisy danego konta bez usuwania samego konta.
 
 ---
 

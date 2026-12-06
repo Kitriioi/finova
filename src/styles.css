@@ -704,8 +704,8 @@ body {
    ========================================= */
 .mobile-category-tabs {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 5px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
   margin-bottom: 12px;
 }
 
@@ -1346,12 +1346,12 @@ body {
   }
 
   .bento-columns-grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 16px;
   }
 
   .entry-form {
-    grid-template-columns: 1fr 94px;
+    grid-template-columns: 1fr;
   }
 
   .annual-kpi-grid {
@@ -1360,20 +1360,16 @@ body {
 }
 
 /* =========================================
-   BREAKPOINT: WIDE DESKTOP (>= 1320px) — 5 KOLUMN
+   BREAKPOINT: WIDE DESKTOP (>= 1320px) — 4 KOLUMNY
    ========================================= */
 @media (min-width: 1320px) {
   .bento-columns-grid {
-    grid-template-columns: repeat(5, 1fr);
-    gap: 14px;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 18px;
   }
 
   .column-card {
-    padding: 16px;
-  }
-
-  .entry-form {
-    grid-template-columns: 1fr;
+    padding: 18px;
   }
 }
 
@@ -2175,4 +2171,106 @@ body {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+/* =========================================
+   SALDO POCZĄTKOWE + SYNC BADGE + RESET MODAL
+   ========================================= */
+.initial-balance-card {
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (min-width: 760px) {
+  .initial-balance-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.initial-balance-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.initial-balance-form .input-field {
+  width: 190px;
+}
+
+.sync-badge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--color-positive-bg);
+  color: var(--color-positive);
+  font-size: 0.68rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.btn-danger-outline {
+  border-color: rgba(251, 113, 133, 0.45);
+  color: var(--color-negative);
+}
+
+.btn-danger-outline:hover {
+  background: var(--color-negative-bg);
+  border-color: var(--color-negative);
+  color: var(--color-negative);
+}
+
+.btn-danger-solid {
+  width: 100%;
+  min-height: 44px;
+  border: none;
+  border-radius: var(--radius-input);
+  background: #e11d48;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.btn-danger-solid:hover:not(:disabled) {
+  background: #be123c;
+}
+
+.btn-danger-solid:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.reset-warning-box {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--color-negative-bg);
+  border: 1px solid var(--color-negative);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.reset-confirm-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.reset-confirm-check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #e11d48;
+  cursor: pointer;
 }

@@ -5,13 +5,13 @@ import Topbar from './components/Topbar';
 import MonthlyView from './components/MonthlyView';
 import AnnualView from './components/AnnualView';
 import NetWorthView from './components/NetWorthView';
-import { SearchModal, FxModal, BankImportModal } from './components/Modals';
+import { SearchModal, FxModal, BankImportModal, ResetDataModal } from './components/Modals';
 
 const EMPTY_STATE = {
   data: {},
-  templates: { fixed: [], bills: [], other: [], income: [], savings: [] },
+  templates: { fixed: [], other: [], income: [], savings: [] },
   fxRates: { PLN: 1, EUR: 4.3, USD: 4.0, CHF: 4.55 },
-  netWorth: { assets: [], liabilities: [], history: {} }
+  netWorth: { initialBalance: 0, assets: [], liabilities: [], history: {} }
 };
 
 export default function App() {
@@ -30,6 +30,7 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [fxOpen, setFxOpen] = useState(false);
   const [bankOpen, setBankOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [tooltip, setTooltip] = useState({ visible: false, html: '', x: 0, y: 0 });
 
@@ -69,6 +70,7 @@ export default function App() {
         setSearchOpen(false);
         setFxOpen(false);
         setBankOpen(false);
+        setResetOpen(false);
       }
     }
     window.addEventListener('keydown', onKeyDown);
@@ -179,6 +181,26 @@ export default function App() {
     }
   }
 
+  async function handleSaveInitialBalance(val, y, m) {
+    try {
+      const next = await api.setInitialBalance(val, y, m);
+      setAppState(next);
+      showToast('Zapisano saldo początkowe w Majątku Netto.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleResetAllData() {
+    try {
+      const next = await api.resetAllData();
+      setAppState(next);
+      showToast('Wszystkie dane zostały wyczyszczone. Możesz zacząć od zera.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   async function handleRestoreBackup(payload) {
     try {
       const next = await api.restoreBackup(payload);
@@ -231,6 +253,7 @@ export default function App() {
         onTogglePrivacy={() => setPrivacyMode((p) => !p)}
         onOpenFx={() => setFxOpen(true)}
         onOpenSearch={() => setSearchOpen(true)}
+        onOpenReset={() => setResetOpen(true)}
         onLogout={handleLogout}
       />
 
@@ -268,6 +291,7 @@ export default function App() {
             theme={theme}
             onSelectMonth={(mIdx) => { setMonth(mIdx); setView('monthly'); }}
             onOpenBankImport={() => setBankOpen(true)}
+            onOpenReset={() => setResetOpen(true)}
             onRestoreBackup={handleRestoreBackup}
             onShowTooltip={showTooltip}
             onHideTooltip={hideTooltip}
@@ -282,6 +306,7 @@ export default function App() {
             month={month}
             privacyMode={privacyMode}
             theme={theme}
+            onSaveInitialBalance={handleSaveInitialBalance}
             onAddItem={handleAddNetWorth}
             onDeleteItem={handleDeleteNetWorth}
             onSaveSnapshot={handleSaveSnapshot}
@@ -321,6 +346,12 @@ export default function App() {
         month={month}
         onBulkImport={handleBulkImport}
         onToast={showToast}
+      />
+
+      <ResetDataModal
+        open={resetOpen}
+        onClose={() => setResetOpen(false)}
+        onConfirmReset={handleResetAllData}
       />
 
       {toast && <div className="toast" role="status">{toast}</div>}

@@ -25,6 +25,7 @@ export default function AnnualView({
   theme,
   onSelectMonth,
   onOpenBankImport,
+  onOpenReset,
   onRestoreBackup,
   onShowTooltip,
   onHideTooltip,
@@ -43,19 +44,18 @@ export default function AnnualView({
     (acc, r) => {
       acc.income += r.income;
       acc.fixed += r.fixed;
-      acc.bills += r.bills;
       acc.other += r.other;
       acc.expenses += r.expenses;
       acc.savings += r.savings;
-      acc.balance += r.balance;
+      acc.netBeforeSavings += r.netBeforeSavings;
       return acc;
     },
-    { income: 0, fixed: 0, bills: 0, other: 0, expenses: 0, savings: 0, balance: 0 }
+    { income: 0, fixed: 0, other: 0, expenses: 0, savings: 0, netBeforeSavings: 0 }
   );
 
-  const accountBalance = getCumulativeBalanceUpTo(data, year, 11);
-  const fc = calculateYearEndForecast(data, year, month);
-  const rw = calculateRunway(data, netWorth, year, month);
+  const accountBalance = getCumulativeBalanceUpTo(data, year, 11, netWorth?.initialBalance || 0);
+  const fc = calculateYearEndForecast(data, netWorth, year, month);
+  const rw = calculateRunway(data, netWorth, year);
   const fmtRunway = rw.monthsCovered.toFixed(1).replace('.', ',');
 
   // TOP 5 tagów
@@ -64,7 +64,7 @@ export default function AnnualView({
   for (let m = 0; m < 12; m++) {
     const bucket = data[getPeriodKey(year, m)];
     if (!bucket) continue;
-    ['fixed', 'bills', 'other'].forEach((cat) => {
+    ['fixed', 'other'].forEach((cat) => {
       (bucket[cat] || []).forEach((item) => {
         extractTags(item.name).forEach((tag) => {
           tagTotals[tag] = (tagTotals[tag] || 0) + (Number(item.amount) || 0);
@@ -89,7 +89,7 @@ export default function AnnualView({
       const b = data[getPeriodKey(py, normM)];
       if (!b) continue;
       let s = 0;
-      ['fixed', 'bills', 'other'].forEach((c) => {
+      ['fixed', 'other'].forEach((c) => {
         (b[c] || []).forEach((it) => {
           if (extractTags(it.name).includes(tag)) s += Number(it.amount) || 0;
         });
@@ -130,7 +130,7 @@ export default function AnnualView({
   function handleExportJson() {
     const payload = {
       app: 'Finova',
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       user: { name: user.name || '', email: user.email || '' },
       data,
@@ -162,11 +162,10 @@ export default function AnnualView({
 
   return (
     <section className="view-section active">
-      {/* Pasek narzędzi */}
       <div className="data-tools-bar">
         <div className="data-tools-info">
-          <strong>Eksport, import i kopia zapasowa (SQLite)</strong>
-          <span>Importuj wyciągi z banku, eksportuj CSV do Excela lub zapisz backup JSON</span>
+          <strong>Eksport, import i zarządzanie danymi (SQLite)</strong>
+          <span>Importuj wyciągi z banku (np. Pekao), eksportuj CSV lub zrób backup JSON</span>
         </div>
         <div className="data-tools-actions">
           <button type="button" className="tool-btn tool-btn-pink" onClick={onOpenBankImport}>
@@ -185,6 +184,9 @@ export default function AnnualView({
           <button type="button" className="tool-btn" onClick={() => fileInputRef.current?.click()}>
             Wgraj backup
           </button>
+          <button type="button" className="tool-btn btn-danger-outline" onClick={onOpenReset}>
+            Wyczyść wszystkie dane
+          </button>
           <input ref={fileInputRef} type="file" accept="application/json,.json" hidden onChange={handleImportFile} />
         </div>
       </div>
@@ -201,22 +203,22 @@ export default function AnnualView({
           <span className="annual-kpi-label">Łączne wydatki w roku</span>
           <strong className="annual-kpi-value text-pink">{formatPLN(totals.expenses, privacyMode)}</strong>
           <span className="annual-kpi-meta">
-            Stałe: {formatPLN(totals.fixed, privacyMode)} • Rachunki: {formatPLN(totals.bills, privacyMode)} • Inne: {formatPLN(totals.other, privacyMode)}
+            Stałe: {formatPLN(totals.fixed, privacyMode)} • Bieżące: {formatPLN(totals.other, privacyMode)}
           </span>
         </article>
 
         <article className="card annual-kpi-card">
-          <span className="annual-kpi-label">Inwestycje / Zaoszczędzono</span>
+          <span className="annual-kpi-label">Oszczędności / Inwestycje w roku</span>
           <strong className="annual-kpi-value text-savings">{formatPLN(totals.savings, privacyMode)}</strong>
-          <span className="annual-kpi-meta">Suma odłożonego kapitału</span>
+          <span className="annual-kpi-meta">Zsynchronizowane z Majątkiem Netto</span>
         </article>
 
         <article className="card annual-kpi-card annual-kpi-highlight">
-          <span className="annual-kpi-label">Całkowity stan konta</span>
+          <span className="annual-kpi-label">Skumulowany bilans konta</span>
           <strong className={`annual-kpi-value ${accountBalance > 0 ? 'text-positive' : accountBalance < 0 ? 'text-negative' : ''}`}>
             {formatPLN(accountBalance, privacyMode)}
           </strong>
-          <span className="annual-kpi-meta">Saldo skumulowane na koniec {year} r.</span>
+          <span className="annual-kpi-meta">Z uwzględnieniem salda początkowego</span>
         </article>
       </div>
 
@@ -245,7 +247,7 @@ export default function AnnualView({
             <div className="forecast-runway-text">
               {rw.avgEssential > 0
                 ? `Twoja poduszka (${formatPLN(rw.buffer, privacyMode)}) wystarczy na ${fmtRunway} mies. bez wpływów.`
-                : 'Dodaj opłaty stałe i rachunki, aby obliczyć poduszkę bezpieczeństwa.'}
+                : 'Dodaj wydatki stałe i aktywa, aby obliczyć poduszkę bezpieczeństwa.'}
             </div>
             <div className="runway-bar-track">
               <div className="runway-bar-fill" style={{ width: `${Math.min(100, (rw.monthsCovered / 12) * 100)}%` }} />
@@ -263,7 +265,7 @@ export default function AnnualView({
           {momInsight && <div className="tag-insight-banner">{momInsight}</div>}
           <div className="top-tags-list">
             {topTags.length === 0 ? (
-              <div className="entry-empty">Dodawaj #tagi (np. #jedzenie, #auto) w Wydatkach innych, aby zobaczyć TOP 5.</div>
+              <div className="entry-empty">Dodawaj #tagi (np. #jedzenie, #auto) w Wydatkach bieżących, aby zobaczyć TOP 5.</div>
             ) : (
               topTags.map(([tag, sum], idx) => (
                 <div key={tag} className="top-tag-row">
@@ -285,13 +287,13 @@ export default function AnnualView({
       <article className="card annual-chart-card">
         <div className="card-header">
           <div>
-            <h2 className="card-title">Wpływy, Wydatki i Inwestycje — {year}</h2>
+            <h2 className="card-title">Wpływy, Wydatki i Oszczędności — {year}</h2>
             <p className="card-subtitle">Porównanie miesiąc po miesiącu (najedź na słupek)</p>
           </div>
           <div className="bar-legend">
             <span className="bar-legend-item"><i className="legend-swatch swatch-income" />Wpływy</span>
             <span className="bar-legend-item"><i className="legend-swatch swatch-expense" />Wydatki</span>
-            <span className="bar-legend-item"><i className="legend-swatch swatch-savings" />Inwest. / Zaoszcz.</span>
+            <span className="bar-legend-item"><i className="legend-swatch swatch-savings" />Oszczęd. / Inwest.</span>
           </div>
         </div>
 
@@ -316,8 +318,8 @@ export default function AnnualView({
               const incH = (r.income / niceMax) * plotH;
               const expH = (r.expenses / niceMax) * plotH;
               const savH = (r.savings / niceMax) * plotH;
-              const sign = !privacyMode && r.balance > 0 ? '+' : '';
-              const tipHtml = `<strong>${r.monthName} ${year}</strong><br>Wpływy: ${formatPLN(r.income, privacyMode)}<br>Wydatki: ${formatPLN(r.expenses, privacyMode)}<br>Inwest.: ${formatPLN(r.savings, privacyMode)}<br>Bilans: ${sign}${formatPLN(r.balance, privacyMode)}`;
+              const sign = !privacyMode && r.netBeforeSavings > 0 ? '+' : '';
+              const tipHtml = `<strong>${r.monthName} ${year}</strong><br>Wpływy: ${formatPLN(r.income, privacyMode)}<br>Wydatki: ${formatPLN(r.expenses, privacyMode)}<br>Oszczęd./Inwest.: ${formatPLN(r.savings, privacyMode)}<br>Bilans: ${sign}${formatPLN(r.netBeforeSavings, privacyMode)}`;
               return (
                 <g key={r.monthName}>
                   <rect className="bar-rect" x={startX} y={padTop + plotH - incH} width={barW} height={Math.max(incH, 0)} rx="3" fill={colorIncome} onMouseMove={(e) => onShowTooltip(tipHtml, e.clientX, e.clientY)} onMouseLeave={onHideTooltip} />
@@ -331,7 +333,7 @@ export default function AnnualView({
         </div>
       </article>
 
-      {/* Tabela 12 miesięcy */}
+      {/* Tabela 12 miesięcy (6 kolumn) */}
       <article className="card annual-table-card">
         <div className="card-header">
           <div>
@@ -345,10 +347,9 @@ export default function AnnualView({
               <tr>
                 <th>Miesiąc</th>
                 <th className="num-col">Wpływy</th>
-                <th className="num-col">Opłaty stałe</th>
-                <th className="num-col">Rachunki</th>
-                <th className="num-col">Wydatki inne</th>
-                <th className="num-col">Inwest. / Zaoszcz.</th>
+                <th className="num-col">Wydatki stałe</th>
+                <th className="num-col">Wydatki bieżące</th>
+                <th className="num-col">Oszczęd. / Inwest.</th>
                 <th className="num-col">Bilans</th>
               </tr>
             </thead>
@@ -358,11 +359,10 @@ export default function AnnualView({
                   <td className="month-cell">{r.monthName}</td>
                   <td className="num-col">{formatPLN(r.income, privacyMode)}</td>
                   <td className="num-col">{formatPLN(r.fixed, privacyMode)}</td>
-                  <td className="num-col">{formatPLN(r.bills, privacyMode)}</td>
                   <td className="num-col">{formatPLN(r.other, privacyMode)}</td>
                   <td className="num-col">{formatPLN(r.savings, privacyMode)}</td>
-                  <td className={`num-col ${r.balance > 0 ? 'balance-positive' : r.balance < 0 ? 'balance-negative' : ''}`}>
-                    {!privacyMode && r.balance > 0 ? `+${formatPLN(r.balance)}` : formatPLN(r.balance, privacyMode)}
+                  <td className={`num-col ${r.netBeforeSavings > 0 ? 'balance-positive' : r.netBeforeSavings < 0 ? 'balance-negative' : ''}`}>
+                    {!privacyMode && r.netBeforeSavings > 0 ? `+${formatPLN(r.netBeforeSavings)}` : formatPLN(r.netBeforeSavings, privacyMode)}
                   </td>
                 </tr>
               ))}
@@ -372,11 +372,10 @@ export default function AnnualView({
                 <td>Suma roczna</td>
                 <td className="num-col">{formatPLN(totals.income, privacyMode)}</td>
                 <td className="num-col">{formatPLN(totals.fixed, privacyMode)}</td>
-                <td className="num-col">{formatPLN(totals.bills, privacyMode)}</td>
                 <td className="num-col">{formatPLN(totals.other, privacyMode)}</td>
                 <td className="num-col">{formatPLN(totals.savings, privacyMode)}</td>
-                <td className={`num-col ${totals.balance > 0 ? 'balance-positive' : totals.balance < 0 ? 'balance-negative' : ''}`}>
-                  {!privacyMode && totals.balance > 0 ? `+${formatPLN(totals.balance)}` : formatPLN(totals.balance, privacyMode)}
+                <td className={`num-col ${totals.netBeforeSavings > 0 ? 'balance-positive' : totals.netBeforeSavings < 0 ? 'balance-negative' : ''}`}>
+                  {!privacyMode && totals.netBeforeSavings > 0 ? `+${formatPLN(totals.netBeforeSavings)}` : formatPLN(totals.netBeforeSavings, privacyMode)}
                 </td>
               </tr>
             </tfoot>

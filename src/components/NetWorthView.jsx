@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   MONTHS_PL,
   MONTHS_SHORT_PL,
@@ -14,6 +14,7 @@ export default function NetWorthView({
   month,
   privacyMode,
   theme,
+  onSaveInitialBalance,
   onAddItem,
   onDeleteItem,
   onSaveSnapshot,
@@ -21,6 +22,8 @@ export default function NetWorthView({
   onHideTooltip,
   onToast
 }) {
+  const [initBalInput, setInitBalInput] = useState(String(netWorth.initialBalance || 0));
+
   const [assetName, setAssetName] = useState('');
   const [assetAmt, setAssetAmt] = useState('');
   const [assetCurr, setAssetCurr] = useState('PLN');
@@ -29,10 +32,26 @@ export default function NetWorthView({
   const [liabAmt, setLiabAmt] = useState('');
   const [liabCurr, setLiabCurr] = useState('PLN');
 
-  const assetsTotal = sumItems(netWorth.assets);
+  useEffect(() => {
+    setInitBalInput(String(netWorth.initialBalance || 0));
+  }, [netWorth.initialBalance]);
+
+  const initialBalance = Number(netWorth.initialBalance) || 0;
+  const listAssetsTotal = sumItems(netWorth.assets);
+  const assetsTotal = initialBalance + listAssetsTotal;
   const liabilitiesTotal = sumItems(netWorth.liabilities);
   const netTotal = assetsTotal - liabilitiesTotal;
   const debtRatio = assetsTotal > 0 ? Math.round((liabilitiesTotal / assetsTotal) * 100) : 0;
+
+  async function submitInitialBalance(e) {
+    e.preventDefault();
+    const val = evaluateAmountExpression(initBalInput);
+    if (Number.isNaN(val) || val < 0) {
+      onToast('Podaj poprawną kwotę salda początkowego (≥ 0).');
+      return;
+    }
+    await onSaveInitialBalance(val, year, month);
+  }
 
   async function submitForm(e, type) {
     e.preventDefault();
@@ -91,19 +110,43 @@ export default function NetWorthView({
 
   return (
     <section className="view-section active">
+      {/* Karta salda początkowego */}
+      <article className="card initial-balance-card">
+        <div>
+          <h2 className="card-title">Saldo początkowe środków (Stan startowy)</h2>
+          <p className="card-subtitle">
+            Wpisz aktualny stan konta oszczędnościowego / gotówki na start — bez konieczności uzupełniania starych miesięcy.
+          </p>
+        </div>
+        <form className="initial-balance-form" onSubmit={submitInitialBalance}>
+          <input
+            type="text"
+            inputMode="decimal"
+            className="input-field"
+            aria-label="Saldo początkowe w PLN"
+            placeholder="np. 25000"
+            value={initBalInput}
+            onChange={(e) => setInitBalInput(e.target.value)}
+          />
+          <button type="submit" className="tool-btn tool-btn-pink">Zapisz saldo startowe</button>
+        </form>
+      </article>
+
       <div className="annual-kpi-grid">
         <article className="card annual-kpi-card annual-kpi-highlight">
           <span className="annual-kpi-label">Majątek Netto</span>
           <strong className={`annual-kpi-value ${netTotal > 0 ? 'text-positive' : netTotal < 0 ? 'text-negative' : ''}`}>
             {formatPLN(netTotal, privacyMode)}
           </strong>
-          <span className="annual-kpi-meta">Aktywa minus pasywa</span>
+          <span className="annual-kpi-meta">Aktywa (ze startowym) minus pasywa</span>
         </article>
 
         <article className="card annual-kpi-card">
           <span className="annual-kpi-label">Łączne Aktywa</span>
           <strong className="annual-kpi-value text-positive">{formatPLN(assetsTotal, privacyMode)}</strong>
-          <span className="annual-kpi-meta">Gotówka, ETF, obligacje, krypto, złoto</span>
+          <span className="annual-kpi-meta">
+            Startowe: {formatPLN(initialBalance, privacyMode)} + Portfel: {formatPLN(listAssetsTotal, privacyMode)}
+          </span>
         </article>
 
         <article className="card annual-kpi-card">
@@ -123,7 +166,7 @@ export default function NetWorthView({
         <div className="card-header">
           <div>
             <h2 className="card-title">Krzywa wzrostu majątku netto</h2>
-            <p className="card-subtitle">Historia realnego majątku miesiąc po miesiącu (aktywa − pasywa)</p>
+            <p className="card-subtitle">Automatycznie aktualizowana przy wpłatach w kolumnie „Oszczędności / Inwestycje”</p>
           </div>
           <button type="button" className="tool-btn tool-btn-pink" onClick={() => onSaveSnapshot(year, month)}>
             Zapisz stan na wybrany miesiąc
@@ -133,7 +176,7 @@ export default function NetWorthView({
         <div className="bar-chart-wrapper">
           {points.length === 0 ? (
             <div className="entry-empty" style={{ margin: '12px 0' }}>
-              Dodaj aktywa lub pasywa i zapisz stan miesięczny, aby zbudować krzywą wzrostu majątku netto.
+              Wpisz saldo początkowe, dodaj aktywa lub odłóż środki w widoku miesięcznym, aby zbudować krzywą wzrostu.
             </div>
           ) : (
             <svg className="bar-chart-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Krzywa wzrostu majątku netto">
@@ -187,27 +230,27 @@ export default function NetWorthView({
       </article>
 
       <div className="networth-grid">
-        {/* Aktywa */}
+        {/* Aktywa (z automatyczną synchronizacją Oszczędności / Inwestycji) */}
         <article className="card column-card is-always-visible">
           <div className="column-header">
             <div className="column-title-wrap">
               <span className="category-dot dot-income" aria-hidden="true" />
               <div>
-                <h3 className="column-title">Aktywa</h3>
-                <p className="column-hint">Konta oszczędnościowe, ETF, akcje, obligacje, krypto, złoto</p>
+                <h3 className="column-title">Aktywa i Inwestycje</h3>
+                <p className="column-hint">Automatycznie sumuje wpłaty z „Oszczędności / Inwestycje”</p>
               </div>
             </div>
             <div className="column-total-box">
-              <span className="column-total-label">Razem</span>
-              <strong className="column-total-value text-positive">{formatPLN(assetsTotal, privacyMode)}</strong>
+              <span className="column-total-label">Portfel</span>
+              <strong className="column-total-value text-positive">{formatPLN(listAssetsTotal, privacyMode)}</strong>
             </div>
           </div>
 
           <form className="nw-form" onSubmit={(e) => submitForm(e, 'assets')}>
-            <input type="text" className="input-field" placeholder="np. ETF S&P 500 / Złoto" maxLength={60} value={assetName} onChange={(e) => setAssetName(e.target.value)} required />
+            <input type="text" className="input-field" placeholder="np. ETF S&P 500 / Obligacje" maxLength={60} value={assetName} onChange={(e) => setAssetName(e.target.value)} required />
             <div className="amount-currency-row">
               <div className="amount-input-wrap">
-                <input type="text" inputMode="decimal" className="input-field input-amount" placeholder="Wartość (np. 15000)" value={assetAmt} onChange={(e) => setAssetAmt(e.target.value)} required />
+                <input type="text" inputMode="decimal" className="input-field input-amount" placeholder="Stan początkowy aktywa" value={assetAmt} onChange={(e) => setAssetAmt(e.target.value)} required />
               </div>
               <select className="currency-select" value={assetCurr} onChange={(e) => setAssetCurr(e.target.value)}>
                 <option value="PLN">PLN</option>
@@ -216,31 +259,43 @@ export default function NetWorthView({
                 <option value="CHF">CHF</option>
               </select>
             </div>
-            <button type="submit" className="btn-add btn-income">+ Dodaj aktywo</button>
+            <button type="submit" className="btn-add btn-income">+ Dodaj aktywo (stan bazowy)</button>
           </form>
 
           <ul className="entry-list">
             {netWorth.assets.length === 0 ? (
-              <li className="entry-empty">Dodaj swoje aktywa (konta, ETF, obligacje, krypto, złoto).</li>
+              <li className="entry-empty">Dodaj aktywa bazowe albo wpisz inwestycję w widoku miesięcznym — pojawi się tu automatycznie.</li>
             ) : (
               netWorth.assets.map((item) => (
                 <li key={item.id} className="entry-item">
                   <div className="entry-info">
                     <span className="entry-name">
                       {item.name}
-                      {item.currency !== 'PLN' && item.originalAmount > 0 && (
+                      {item.isSyncedOnly && (
+                        <span className="sync-badge" title="Zasilane automatycznie z kolumny Oszczędności / Inwestycje">
+                          Z budżetu
+                        </span>
+                      )}
+                      {!item.isSyncedOnly && item.syncedAmount > 0 && (
+                        <span className="sync-badge" title="Doliczone wpłaty z widoku miesięcznego">
+                          +{formatPLN(item.syncedAmount, privacyMode)} z budżetu
+                        </span>
+                      )}
+                      {!item.isSyncedOnly && item.currency !== 'PLN' && item.originalAmount > 0 && (
                         <span className="fx-badge">{formatForeign(item.originalAmount, item.currency, privacyMode)}</span>
                       )}
                     </span>
                   </div>
                   <div className="entry-right">
                     <span className="entry-amount">{formatPLN(item.amount, privacyMode)}</span>
-                    <button type="button" className="icon-btn btn-delete" title="Usuń" onClick={() => onDeleteItem(item.id, year, month)}>
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="3 6 5 6 21 6" />
-                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                      </svg>
-                    </button>
+                    {!item.isSyncedOnly && (
+                      <button type="button" className="icon-btn btn-delete" title="Usuń stan bazowy" onClick={() => onDeleteItem(item.id, year, month)}>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="3 6 5 6 21 6" />
+                          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                        </svg>
+                      </button>
+                    )}
                   </div>
                 </li>
               ))

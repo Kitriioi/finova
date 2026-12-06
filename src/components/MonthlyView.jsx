@@ -6,7 +6,6 @@ import {
   MONTHS_PL,
   getPeriodKey,
   getMonthTotals,
-  getCumulativeBalanceUpTo,
   calculateRunway,
   describeArc,
   formatPLN,
@@ -31,17 +30,16 @@ export default function MonthlyView({
   onToast
 }) {
   const totals = getMonthTotals(data, year, month);
-  const cumulativeBalance = getCumulativeBalanceUpTo(data, year, month);
-  const runway = calculateRunway(data, netWorth, year, month);
+  const runway = calculateRunway(data, netWorth, year);
   const periodLabel = `${MONTHS_PL[month]} ${year}`;
-  const bucket = data[getPeriodKey(year, month)] || { fixed: [], bills: [], other: [], income: [], savings: [] };
+  const bucket = data[getPeriodKey(year, month)] || { fixed: [], other: [], income: [], savings: [] };
 
-  const isDeficit = totals.expenses > totals.income && totals.expenses > 0;
+  const isDeficit = totals.expenses + totals.savings > totals.income && (totals.expenses > 0 || totals.savings > 0);
   const allPaid = totals.payableCount > 0 && totals.unpaidTotal === 0;
 
-  // 50/30/20
+  // 50/30/20 (Wydatki stałe ≤50%, Wydatki bieżące ≤30%, Oszczędności / Inwestycje ≥20%)
   const hasIncome = totals.income > 0;
-  const needsPct = hasIncome ? Math.round(((totals.fixed + totals.bills) / totals.income) * 100) : 0;
+  const needsPct = hasIncome ? Math.round((totals.fixed / totals.income) * 100) : 0;
   const wantsPct = hasIncome ? Math.round((totals.other / totals.income) * 100) : 0;
   const savePct = hasIncome ? Math.round((totals.savings / totals.income) * 100) : 0;
   const sumPct = needsPct + wantsPct + savePct;
@@ -61,25 +59,22 @@ export default function MonthlyView({
     }
   }
 
-  // Donut Chart
-  const colorFixed = theme === 'light' ? '#e11d48' : '#f43f5e';
-  const colorBills = theme === 'light' ? '#db2777' : '#ec4899';
+  // Donut Chart: 3 kategorie (Wydatki stałe, Wydatki bieżące, Oszczędności / Inwestycje)
+  const colorFixed = theme === 'light' ? '#db2777' : '#ec4899';
   const colorOther = theme === 'light' ? '#f472b6' : '#f9a8d4';
   const colorSavings = theme === 'light' ? '#831843' : '#9d174d';
   const trackColor = theme === 'light' ? '#f3dce8' : '#262635';
 
-  const allocatedTotal = totals.fixed + totals.bills + totals.other + totals.savings;
+  const allocatedTotal = totals.fixed + totals.other + totals.savings;
   const pctOf = (v) => (allocatedTotal > 0 ? Math.round((v / allocatedTotal) * 100) : 0);
   const fixedPct = pctOf(totals.fixed);
-  const billsPct = pctOf(totals.bills);
   const otherPct = pctOf(totals.other);
-  const savingsPct = allocatedTotal > 0 ? Math.max(0, 100 - fixedPct - billsPct - otherPct) : 0;
+  const savingsPct = allocatedTotal > 0 ? Math.max(0, 100 - fixedPct - otherPct) : 0;
 
   const slices = [
-    { label: 'Opłaty stałe', value: totals.fixed, pct: fixedPct, color: colorFixed },
-    { label: 'Rachunki', value: totals.bills, pct: billsPct, color: colorBills },
-    { label: 'Wydatki inne', value: totals.other, pct: otherPct, color: colorOther },
-    { label: 'Inwestycje / Zaoszcz.', value: totals.savings, pct: savingsPct, color: colorSavings }
+    { label: 'Wydatki stałe', value: totals.fixed, pct: fixedPct, color: colorFixed },
+    { label: 'Wydatki bieżące', value: totals.other, pct: otherPct, color: colorOther },
+    { label: 'Oszczędności / Inwestycje', value: totals.savings, pct: savingsPct, color: colorSavings }
   ].filter((s) => s.value > 0);
 
   let currentAngle = 0;
@@ -95,7 +90,7 @@ export default function MonthlyView({
               <p className="card-subtitle">{periodLabel}</p>
             </div>
             <span className="badge badge-pink">
-              {allocatedTotal > 0 ? `${savingsPct}% kapitału` : 'Brak danych'}
+              {allocatedTotal > 0 ? `${savingsPct}% oszczędności` : 'Brak danych'}
             </span>
           </div>
 
@@ -148,10 +143,9 @@ export default function MonthlyView({
 
             <div className="donut-legend">
               {[
-                { name: 'Opłaty stałe', pct: fixedPct, val: totals.fixed, color: colorFixed },
-                { name: 'Rachunki', pct: billsPct, val: totals.bills, color: colorBills },
-                { name: 'Wydatki inne', pct: otherPct, val: totals.other, color: colorOther },
-                { name: 'Inwestycje / Zaoszcz.', pct: savingsPct, val: totals.savings, color: colorSavings }
+                { name: 'Wydatki stałe', pct: fixedPct, val: totals.fixed, color: colorFixed },
+                { name: 'Wydatki bieżące', pct: otherPct, val: totals.other, color: colorOther },
+                { name: 'Oszczędności / Inwestycje', pct: savingsPct, val: totals.savings, color: colorSavings }
               ].map((row) => (
                 <div key={row.name} className="legend-item">
                   <div className="legend-left">
@@ -168,53 +162,55 @@ export default function MonthlyView({
           </div>
         </article>
 
-        {/* Karta podsumowania KPI */}
+        {/* Karta podsumowania KPI — wyłącznie dla wybranego miesiąca (reset miesięczny) */}
         <article className={`card kpi-card ${isDeficit ? 'is-deficit-alert' : ''}`}>
           <div className="card-header">
             <div>
-              <h2 className="card-title">Podsumowanie finansowe</h2>
-              <p className="card-subtitle">Stan konta i bilans za {periodLabel.toLowerCase()}</p>
+              <h2 className="card-title">Podsumowanie miesiąca</h2>
+              <p className="card-subtitle">Niezależny bilans za {periodLabel.toLowerCase()} (start od 0 zł)</p>
             </div>
             <div className={`status-pill ${totals.balance > 0 ? 'is-positive' : totals.balance < 0 ? 'is-negative' : 'is-neutral'}`}>
-              {totals.balance > 0 ? 'Miesiąc na plusie' : totals.balance < 0 ? 'Alert: Deficyt!' : 'Bilans zerowy'}
+              {totals.balance > 0 ? 'Nadwyżka w miesiącu' : totals.balance < 0 ? 'Alert: Deficyt!' : 'Bilans zerowy'}
             </div>
           </div>
 
           <div className="kpi-balance-hero">
             <div className="kpi-balance-top">
               <div>
-                <span className="kpi-balance-label">Aktualny stan środków na koncie (Saldo całkowite)</span>
-                <strong className={`kpi-balance-value ${cumulativeBalance > 0 ? 'text-positive' : cumulativeBalance < 0 ? 'text-negative' : ''}`}>
-                  {formatPLN(cumulativeBalance, privacyMode)}
+                <span className="kpi-balance-label">Wolna gotówka w tym miesiącu (Wpływy − Wydatki − Inwestycje)</span>
+                <strong className={`kpi-balance-value ${totals.balance > 0 ? 'text-positive' : totals.balance < 0 ? 'text-negative' : ''}`}>
+                  {!privacyMode && totals.balance > 0 ? `+${formatPLN(totals.balance)}` : formatPLN(totals.balance, privacyMode)}
                 </strong>
               </div>
               <div className={`unpaid-pill ${allPaid ? 'is-all-paid' : ''}`}>
-                <span className="unpaid-pill-label">Do zapłaty w tym mies.</span>
+                <span className="unpaid-pill-label">Do zapłaty (stałe)</span>
                 <strong className="unpaid-pill-value">
                   {allPaid ? 'Opłacone ✓' : formatPLN(totals.unpaidTotal, privacyMode)}
                 </strong>
               </div>
             </div>
-            <span className="kpi-balance-sub">Skumulowany bilans z poprzednich miesięcy i bieżącego okresu</span>
+            <span className="kpi-balance-sub">
+              Każdy miesiąc rozliczany jest osobno. Skumulowane środki sprawdzisz w „Roczny” i „Majątek Netto”.
+            </span>
           </div>
 
           <div className="kpi-grid-4">
             <div className="kpi-tile">
-              <span className="kpi-tile-label">Suma wpływów</span>
+              <span className="kpi-tile-label">Wpływy</span>
               <strong className="kpi-tile-value text-positive">{formatPLN(totals.income, privacyMode)}</strong>
             </div>
             <div className="kpi-tile">
-              <span className="kpi-tile-label">Suma wydatków</span>
+              <span className="kpi-tile-label">Wydatki łącznie</span>
               <strong className="kpi-tile-value text-pink">{formatPLN(totals.expenses, privacyMode)}</strong>
             </div>
             <div className="kpi-tile">
-              <span className="kpi-tile-label">Inwest. / Zaoszcz.</span>
+              <span className="kpi-tile-label">Oszczęd. / Inwest.</span>
               <strong className="kpi-tile-value text-savings">{formatPLN(totals.savings, privacyMode)}</strong>
             </div>
             <div className="kpi-tile">
-              <span className="kpi-tile-label">Bilans miesięczny</span>
-              <strong className={`kpi-tile-value ${totals.balance > 0 ? 'text-positive' : totals.balance < 0 ? 'text-negative' : ''}`}>
-                {!privacyMode && totals.balance > 0 ? `+${formatPLN(totals.balance)}` : formatPLN(totals.balance, privacyMode)}
+              <span className="kpi-tile-label">Bilans przed inwest.</span>
+              <strong className={`kpi-tile-value ${totals.netBeforeSavings > 0 ? 'text-positive' : totals.netBeforeSavings < 0 ? 'text-negative' : ''}`}>
+                {!privacyMode && totals.netBeforeSavings > 0 ? `+${formatPLN(totals.netBeforeSavings)}` : formatPLN(totals.netBeforeSavings, privacyMode)}
               </strong>
             </div>
           </div>
@@ -233,11 +229,11 @@ export default function MonthlyView({
             <div className="rule-metrics">
               <div className={`rule-metric ${hasIncome ? (needsPct <= 50 ? 'is-ok' : 'is-warning') : ''}`}>
                 <span className="rule-dot dot-bills" />
-                <span>Stałe i rach.: <strong>{needsPct}%</strong> <small>(cel ≤50%)</small></span>
+                <span>Stałe: <strong>{needsPct}%</strong> <small>(cel ≤50%)</small></span>
               </div>
               <div className={`rule-metric ${hasIncome ? (wantsPct <= 30 ? 'is-ok' : 'is-warning') : ''}`}>
                 <span className="rule-dot dot-other" />
-                <span>Inne: <strong>{wantsPct}%</strong> <small>(cel ≤30%)</small></span>
+                <span>Bieżące: <strong>{wantsPct}%</strong> <small>(cel ≤30%)</small></span>
               </div>
               <div className={`rule-metric ${hasIncome ? (savePct >= 20 ? 'is-ok' : 'is-warning') : ''}`}>
                 <span className="rule-dot dot-savings" />
@@ -260,17 +256,17 @@ export default function MonthlyView({
           <div className="insight-main">
             {runway.avgEssential > 0
               ? `Twoja poduszka wystarczy na ${runway.monthsCovered.toFixed(1).replace('.', ',')} mies.`
-              : 'Dodaj opłaty stałe i rachunki, aby obliczyć poduszkę'}
+              : 'Dodaj wydatki stałe oraz aktywa/saldo początkowe w Majątku Netto'}
           </div>
           <div className="insight-sub">
             {runway.avgEssential > 0
-              ? `Poduszka: ${formatPLN(runway.buffer, privacyMode)} • Śr. koszty stałe i rachunki: ${formatPLN(runway.avgEssential, privacyMode)}/mies.`
-              : `Aktualna poduszka: ${formatPLN(runway.buffer, privacyMode)}`}
+              ? `Aktywa i saldo początkowe: ${formatPLN(runway.buffer, privacyMode)} • Śr. wydatki stałe: ${formatPLN(runway.avgEssential, privacyMode)}/mies.`
+              : `Aktualna poduszka z Majątku Netto: ${formatPLN(runway.buffer, privacyMode)}`}
           </div>
         </article>
       </div>
 
-      {/* Mobilne zakładki 5 kategorii */}
+      {/* Mobilne zakładki 4 kategorii */}
       <div className="mobile-category-tabs" role="tablist" aria-label="Kategorie budżetu">
         {CATEGORIES.map((cat) => (
           <button
@@ -287,7 +283,7 @@ export default function MonthlyView({
         ))}
       </div>
 
-      {/* 5 kolumn */}
+      {/* 4 kolumny */}
       <div className="bento-columns-grid">
         {CATEGORIES.map((cat) => (
           <CategoryColumn

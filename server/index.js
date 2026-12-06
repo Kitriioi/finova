@@ -18,7 +18,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const distDir = path.resolve(__dirname, '..', 'dist');
 
-const CATEGORIES = ['fixed', 'bills', 'other', 'income', 'savings'];
+// 4 główne kategorie: Wydatki stałe, Wydatki bieżące, Wpływy, Oszczędności / Inwestycje
+const CATEGORIES = ['fixed', 'other', 'income', 'savings'];
 const DEFAULT_FX = { PLN: 1, EUR: 4.30, USD: 4.00, CHF: 4.55 };
 
 const app = express();
@@ -44,6 +45,11 @@ function getPeriodKey(year, month) {
   return `${year}-${String(month + 1).padStart(2, '0')}`;
 }
 
+function normalizeCategory(cat) {
+  if (cat === 'bills') return 'fixed';
+  return CATEGORIES.includes(cat) ? cat : null;
+}
+
 function getUserFxRates(userId) {
   const row = db.prepare('SELECT eur, usd, chf FROM fx_rates WHERE user_id = ?').get(userId);
   if (!row) {
@@ -56,6 +62,11 @@ function getUserFxRates(userId) {
     return { ...DEFAULT_FX };
   }
   return { PLN: 1, EUR: row.eur, USD: row.usd, CHF: row.chf };
+}
+
+function getUserInitialBalance(userId) {
+  const row = db.prepare('SELECT initial_balance FROM networth_settings WHERE user_id = ?').get(userId);
+  return Number(row?.initial_balance) || 0;
 }
 
 function convertToPLN(amount, currency, rates) {
@@ -72,18 +83,26 @@ function upsertTemplate(userId, category, name, amount) {
   ).run(userId, category, name.trim(), Math.round(Number(amount) * 100) / 100, new Date().toISOString());
 }
 
-function recordNetWorthSnapshot(userId, year, month) {
-  const periodKey = getPeriodKey(year, month);
-  const assetsRow = db
+function computeNetWorthTotals(userId) {
+  const initialBalance = getUserInitialBalance(userId);
+  const manualAssetsRow = db
     .prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM networth_items WHERE user_id = ? AND type = 'assets'")
+    .get(userId);
+  const syncedSavingsRow = db
+    .prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM entries WHERE user_id = ? AND category = 'savings'")
     .get(userId);
   const liabRow = db
     .prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM networth_items WHERE user_id = ? AND type = 'liabilities'")
     .get(userId);
 
-  const assets = Number(assetsRow?.total) || 0;
-  const liabilities = Number(liabRow?.total) || 0;
-  const net = assets - liabilities;
+  const assets = Math.round((initialBalance + (Number(manualAssetsRow?.total) || 0) + (Number(syncedSavingsRow?.total) || 0)) * 100) / 100;
+  const liabilities = Math.round((Number(liabRow?.total) || 0) * 100) / 100;
+  return { assets, liabilities, net: Math.round((assets - liabilities) * 100) / 100 };
+}
+
+function recordNetWorthSnapshot(userId, year, month) {
+  const periodKey = getPeriodKey(year, month);
+  const { assets, liabilities, net } = computeNetWorthTotals(userId);
 
   db.prepare(
     `INSERT INTO networth_history (user_id, period_key, assets, liabilities, net)
@@ -104,21 +123,34 @@ function buildUserState(userId) {
     .all(userId);
 
   const data = {};
+  const savingsMap = new Map(); // normalizedName -> { name, total, count }
+
   for (const row of entryRows) {
+    const cat = normalizeCategory(row.category);
+    if (!cat) continue;
     const key = getPeriodKey(row.year, row.month);
     if (!data[key]) {
-      data[key] = { fixed: [], bills: [], other: [], income: [], savings: [] };
+      data[key] = { fixed: [], other: [], income: [], savings: [] };
     }
-    if (data[key][row.category]) {
-      data[key][row.category].push({
-        id: row.id,
-        name: row.name,
-        amount: row.amount,
-        originalAmount: row.original_amount,
-        currency: row.currency,
-        recurring: Boolean(row.recurring),
-        paid: Boolean(row.paid)
-      });
+    data[key][cat].push({
+      id: row.id,
+      name: row.name,
+      amount: row.amount,
+      originalAmount: row.original_amount,
+      currency: row.currency,
+      recurring: Boolean(row.recurring),
+      paid: Boolean(row.paid)
+    });
+
+    if (cat === 'savings') {
+      const norm = row.name.trim().toLowerCase();
+      const prev = savingsMap.get(norm);
+      if (prev) {
+        prev.total = Math.round((prev.total + (Number(row.amount) || 0)) * 100) / 100;
+        prev.count += 1;
+      } else {
+        savingsMap.set(norm, { name: row.name.trim(), total: Number(row.amount) || 0, count: 1 });
+      }
     }
   }
 
@@ -131,14 +163,16 @@ function buildUserState(userId) {
     )
     .all(userId);
 
-  const templates = { fixed: [], bills: [], other: [], income: [], savings: [] };
+  const templates = { fixed: [], other: [], income: [], savings: [] };
   for (const row of templateRows) {
-    if (templates[row.category] && templates[row.category].length < 50) {
-      templates[row.category].push({ name: row.name, amount: row.amount });
+    const cat = normalizeCategory(row.category);
+    if (cat && templates[cat].length < 50) {
+      templates[cat].push({ name: row.name, amount: row.amount });
     }
   }
 
   const fxRates = getUserFxRates(userId);
+  const initialBalance = getUserInitialBalance(userId);
 
   const nwItems = db
     .prepare(
@@ -149,18 +183,53 @@ function buildUserState(userId) {
     )
     .all(userId);
 
+  const matchedSavingsKeys = new Set();
   const assets = [];
   const liabilities = [];
+
   for (const item of nwItems) {
-    const formatted = {
-      id: item.id,
-      name: item.name,
-      amount: item.amount,
-      originalAmount: item.original_amount,
-      currency: item.currency
-    };
-    if (item.type === 'assets') assets.push(formatted);
-    else liabilities.push(formatted);
+    if (item.type === 'assets') {
+      const norm = item.name.trim().toLowerCase();
+      const synced = savingsMap.get(norm);
+      const syncedContribution = synced ? synced.total : 0;
+      if (synced) matchedSavingsKeys.add(norm);
+
+      assets.push({
+        id: item.id,
+        name: item.name,
+        baseAmount: item.amount,
+        syncedAmount: syncedContribution,
+        amount: Math.round((item.amount + syncedContribution) * 100) / 100,
+        originalAmount: item.original_amount,
+        currency: item.currency,
+        isSyncedOnly: false
+      });
+    } else {
+      liabilities.push({
+        id: item.id,
+        name: item.name,
+        amount: item.amount,
+        originalAmount: item.original_amount,
+        currency: item.currency
+      });
+    }
+  }
+
+  // Pozycje z kolumny Oszczędności / Inwestycje, które nie mają jeszcze ręcznego aktywa bazowego
+  for (const [norm, info] of savingsMap.entries()) {
+    if (!matchedSavingsKeys.has(norm)) {
+      assets.push({
+        id: `sync_${norm}`,
+        name: info.name,
+        baseAmount: 0,
+        syncedAmount: info.total,
+        amount: info.total,
+        originalAmount: info.total,
+        currency: 'PLN',
+        isSyncedOnly: true,
+        contributionCount: info.count
+      });
+    }
   }
 
   const historyRows = db
@@ -176,7 +245,7 @@ function buildUserState(userId) {
     data,
     templates,
     fxRates,
-    netWorth: { assets, liabilities, history }
+    netWorth: { initialBalance, assets, liabilities, history }
   };
 }
 
@@ -217,6 +286,7 @@ app.post('/api/auth/register', (req, res) => {
     DEFAULT_FX.USD,
     DEFAULT_FX.CHF
   );
+  db.prepare('INSERT INTO networth_settings (user_id, initial_balance) VALUES (?, 0)').run(userId);
 
   const token = createSession(userId);
   setSessionCookie(res, token);
@@ -272,12 +342,13 @@ app.get('/api/state', requireAuth, (req, res) => {
 
 app.post('/api/entries', requireAuth, (req, res) => {
   const { year, month, category, name, originalAmount, currency = 'PLN', recurring = false } = req.body || {};
+  const cat = normalizeCategory(category);
   const y = Number(year);
   const m = Number(month);
   const cleanName = String(name || '').trim().slice(0, 60);
   const orig = Number(originalAmount);
 
-  if (!CATEGORIES.includes(category) || !cleanName || Number.isNaN(orig) || orig <= 0 || Number.isNaN(y) || m < 0 || m > 11) {
+  if (!cat || !cleanName || Number.isNaN(orig) || orig <= 0 || Number.isNaN(y) || m < 0 || m > 11) {
     return res.status(400).json({ error: 'Nieprawidłowe dane wpisu.' });
   }
 
@@ -296,18 +367,21 @@ app.post('/api/entries', requireAuth, (req, res) => {
 
   db.exec('BEGIN');
   try {
-    insertStmt.run(generateId('ent'), req.user.id, y, m, category, cleanName, plnAmount, orig, curr, recurring ? 1 : 0, nowIso);
+    insertStmt.run(generateId('ent'), req.user.id, y, m, cat, cleanName, plnAmount, orig, curr, recurring ? 1 : 0, nowIso);
 
     if (recurring) {
       for (let fm = m + 1; fm < 12; fm++) {
-        const exists = dupCheckStmt.get(req.user.id, y, fm, category, cleanName, plnAmount);
+        const exists = dupCheckStmt.get(req.user.id, y, fm, cat, cleanName, plnAmount);
         if (!exists) {
-          insertStmt.run(generateId('ent'), req.user.id, y, fm, category, cleanName, plnAmount, orig, curr, 1, nowIso);
+          insertStmt.run(generateId('ent'), req.user.id, y, fm, cat, cleanName, plnAmount, orig, curr, 1, nowIso);
         }
       }
     }
 
-    upsertTemplate(req.user.id, category, cleanName, plnAmount);
+    upsertTemplate(req.user.id, cat, cleanName, plnAmount);
+    if (cat === 'savings') {
+      recordNetWorthSnapshot(req.user.id, y, m);
+    }
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
@@ -344,14 +418,21 @@ app.put('/api/entries/:id', requireAuth, (req, res) => {
   ).run(newName, newAmount, newOrig, newPaid, id, req.user.id);
 
   if (req.body.name !== undefined || req.body.originalAmount !== undefined) {
-    upsertTemplate(req.user.id, existing.category, newName, newAmount);
+    upsertTemplate(req.user.id, normalizeCategory(existing.category) || 'other', newName, newAmount);
+  }
+  if (existing.category === 'savings') {
+    recordNetWorthSnapshot(req.user.id, existing.year, existing.month);
   }
 
   return res.json(buildUserState(req.user.id));
 });
 
 app.delete('/api/entries/:id', requireAuth, (req, res) => {
+  const existing = db.prepare('SELECT year, month, category FROM entries WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
   db.prepare('DELETE FROM entries WHERE id = ? AND user_id = ?').run(req.params.id, req.user.id);
+  if (existing?.category === 'savings') {
+    recordNetWorthSnapshot(req.user.id, existing.year, existing.month);
+  }
   return res.json(buildUserState(req.user.id));
 });
 
@@ -364,21 +445,27 @@ app.post('/api/entries/bulk', requireAuth, (req, res) => {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PLN', 0, ?, ?)`
   );
   const nowIso = new Date().toISOString();
+  const touchedSavingsPeriods = new Set();
 
   db.exec('BEGIN');
   try {
     for (const item of items) {
       const y = Number(item.year);
       const m = Number(item.month);
-      const cat = item.category;
+      const cat = normalizeCategory(item.category);
       const name = String(item.name || '').trim().slice(0, 60);
       const amt = Math.round(Math.abs(Number(item.amount)) * 100) / 100;
-      if (!CATEGORIES.includes(cat) || !name || Number.isNaN(amt) || amt <= 0 || Number.isNaN(y) || m < 0 || m > 11) {
+      if (!cat || !name || Number.isNaN(amt) || amt <= 0 || Number.isNaN(y) || m < 0 || m > 11) {
         continue;
       }
-      const paid = cat === 'fixed' || cat === 'bills' ? 1 : 0;
+      const paid = cat === 'fixed' ? 1 : 0;
       insertStmt.run(generateId('bnk'), req.user.id, y, m, cat, name, amt, amt, paid, nowIso);
       upsertTemplate(req.user.id, cat, name, amt);
+      if (cat === 'savings') touchedSavingsPeriods.add(`${y}-${m}`);
+    }
+    for (const ym of touchedSavingsPeriods) {
+      const [sy, sm] = ym.split('-').map(Number);
+      recordNetWorthSnapshot(req.user.id, sy, sm);
     }
     db.exec('COMMIT');
   } catch (err) {
@@ -436,8 +523,30 @@ app.put('/api/fx', requireAuth, (req, res) => {
 });
 
 // =========================================
-// NET WORTH ENDPOINTS
+// NET WORTH ENDPOINTS (W TYM SALDO POCZĄTKOWE)
 // =========================================
+app.put('/api/networth/initial-balance', requireAuth, (req, res) => {
+  const val = Number(req.body?.initialBalance);
+  const y = Number(req.body?.year);
+  const m = Number(req.body?.month);
+
+  if (Number.isNaN(val) || val < 0) {
+    return res.status(400).json({ error: 'Saldo początkowe musi być liczbą większą lub równą 0.' });
+  }
+
+  const rounded = Math.round(val * 100) / 100;
+  db.prepare(
+    `INSERT INTO networth_settings (user_id, initial_balance) VALUES (?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET initial_balance = excluded.initial_balance`
+  ).run(req.user.id, rounded);
+
+  if (!Number.isNaN(y) && !Number.isNaN(m) && m >= 0 && m <= 11) {
+    recordNetWorthSnapshot(req.user.id, y, m);
+  }
+
+  return res.json(buildUserState(req.user.id));
+});
+
 app.post('/api/networth/items', requireAuth, (req, res) => {
   const { type, name, originalAmount, currency = 'PLN', year, month } = req.body || {};
   const cleanName = String(name || '').trim().slice(0, 60);
@@ -484,6 +593,29 @@ app.post('/api/networth/snapshot', requireAuth, (req, res) => {
 });
 
 // =========================================
+// RESET WSZYSTKICH DANYCH UŻYTKOWNIKA (BEZ USUWANIA KONTA)
+// =========================================
+app.post('/api/reset', requireAuth, (req, res) => {
+  const uid = req.user.id;
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM entries WHERE user_id = ?').run(uid);
+    db.prepare('DELETE FROM templates WHERE user_id = ?').run(uid);
+    db.prepare('DELETE FROM networth_items WHERE user_id = ?').run(uid);
+    db.prepare('DELETE FROM networth_history WHERE user_id = ?').run(uid);
+    db.prepare(
+      `INSERT INTO networth_settings (user_id, initial_balance) VALUES (?, 0)
+       ON CONFLICT(user_id) DO UPDATE SET initial_balance = 0`
+    ).run(uid);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    return res.status(500).json({ error: 'Błąd podczas czyszczenia danych.' });
+  }
+  return res.json(buildUserState(uid));
+});
+
+// =========================================
 // BACKUP RESTORE ENDPOINT
 // =========================================
 app.post('/api/backup/restore', requireAuth, (req, res) => {
@@ -523,8 +655,9 @@ app.post('/api/backup/restore', requireAuth, (req, res) => {
       const m = Number(mStr) - 1;
       if (Number.isNaN(y) || m < 0 || m > 11 || !bucket || typeof bucket !== 'object') return;
 
-      CATEGORIES.forEach((cat) => {
-        const list = Array.isArray(bucket[cat]) ? bucket[cat] : [];
+      ['fixed', 'bills', 'other', 'income', 'savings'].forEach((rawCat) => {
+        const cat = normalizeCategory(rawCat);
+        const list = Array.isArray(bucket[rawCat]) ? bucket[rawCat] : [];
         list.forEach((item) => {
           if (!item?.name || !(Number(item.amount) > 0)) return;
           const amt = Number(item.amount);
@@ -550,6 +683,12 @@ app.post('/api/backup/restore', requireAuth, (req, res) => {
     });
 
     if (payload.netWorth && typeof payload.netWorth === 'object') {
+      const initBal = Math.max(0, Number(payload.netWorth.initialBalance) || 0);
+      db.prepare(
+        `INSERT INTO networth_settings (user_id, initial_balance) VALUES (?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET initial_balance = excluded.initial_balance`
+      ).run(uid, initBal);
+
       const insNw = db.prepare(
         `INSERT INTO networth_items (id, user_id, type, name, amount, original_amount, currency, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
@@ -557,9 +696,10 @@ app.post('/api/backup/restore', requireAuth, (req, res) => {
       ['assets', 'liabilities'].forEach((type) => {
         const list = Array.isArray(payload.netWorth[type]) ? payload.netWorth[type] : [];
         list.forEach((item) => {
-          if (!item?.name || !(Number(item.amount) > 0)) return;
-          const amt = Number(item.amount);
-          insNw.run(generateId('nw'), uid, type, String(item.name).slice(0, 60), amt, Number(item.originalAmount) || amt, item.currency || 'PLN', nowIso);
+          if (item?.isSyncedOnly) return;
+          const baseAmt = item?.baseAmount !== undefined ? Number(item.baseAmount) : Number(item.amount);
+          if (!item?.name || !(baseAmt > 0)) return;
+          insNw.run(generateId('nw'), uid, type, String(item.name).slice(0, 60), baseAmt, Number(item.originalAmount) || baseAmt, item.currency || 'PLN', nowIso);
         });
       });
 

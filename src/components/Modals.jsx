@@ -253,7 +253,7 @@ export function BankImportModal({ open, onClose, year, month, onBulkImport, onTo
         <div className="modal-header">
           <div>
             <h2 className="modal-title">Import z wyciągu bankowego (CSV)</h2>
-            <p className="modal-subtitle">Obsługuje wyciągi mBank, ING, PKO, Revolut i inne pliki CSV</p>
+            <p className="modal-subtitle">Obsługuje Pekao, mBank, ING, PKO, Revolut — wydatki domyślnie trafiają do „Wydatki bieżące”, a wpływy do „Wpływy”</p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Zamknij">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -351,6 +351,88 @@ export function BankImportModal({ open, onClose, year, month, onBulkImport, onTo
               </button>
             </div>
           </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ResetDataModal({ open, onClose, onConfirmReset }) {
+  const [step, setStep] = useState(1);
+  const [confirmedCheck, setConfirmedCheck] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setStep(1);
+      setConfirmedCheck(false);
+      setLoading(false);
+    }
+  }, [open]);
+
+  if (!open) return null;
+
+  async function handleFinalReset() {
+    setLoading(true);
+    try {
+      await onConfirmReset();
+      onClose();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal-card modal-card-sm">
+        <div className="modal-header">
+          <div>
+            <h2 className="modal-title">Wyczyść wszystkie dane (Reset do zera)</h2>
+            <p className="modal-subtitle">Twoje konto użytkownika zostanie zachowane</p>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Zamknij">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+
+        <div className="reset-warning-box">
+          <strong>Czy na pewno chcesz usunąć wszystkie wpisy i wyzerować aplikację?</strong>
+          <br />
+          Usunięte zostaną wszystkie wpisy miesięczne, zaimportowane transakcje CSV, szablony, aktywa, pasywa oraz saldo początkowe dla Twojego konta.
+        </div>
+
+        {step === 1 ? (
+          <div className="fx-actions">
+            <button type="button" className="tool-btn" onClick={onClose}>Anuluj</button>
+            <button type="button" className="btn-danger-solid" onClick={() => setStep(2)}>
+              Tak, przejdź do potwierdzenia
+            </button>
+          </div>
+        ) : (
+          <>
+            <label className="reset-confirm-check">
+              <input
+                type="checkbox"
+                checked={confirmedCheck}
+                onChange={(e) => setConfirmedCheck(e.target.checked)}
+              />
+              <span>Potwierdzam, że chcę bezpowrotnie wyzerować wszystkie dane</span>
+            </label>
+            <div className="fx-actions">
+              <button type="button" className="tool-btn" onClick={onClose}>Anuluj</button>
+              <button
+                type="button"
+                className="btn-danger-solid"
+                disabled={!confirmedCheck || loading}
+                onClick={handleFinalReset}
+              >
+                {loading ? 'Czyszczenie...' : 'Wyzeruj wszystko teraz'}
+              </button>
+            </div>
+          </>
         )}
       </div>
     </div>

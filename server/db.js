@@ -71,6 +71,12 @@ db.exec(`
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS networth_settings (
+    user_id TEXT PRIMARY KEY,
+    initial_balance REAL NOT NULL DEFAULT 0,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
   CREATE TABLE IF NOT EXISTS networth_items (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -92,6 +98,14 @@ db.exec(`
     PRIMARY KEY (user_id, period_key),
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
+`);
+
+// Migracja wsteczna: połączenie dawnej kategorii 'bills' z 'fixed' (Wydatki stałe)
+db.exec("UPDATE entries SET category = 'fixed' WHERE category = 'bills';");
+db.exec(`
+  INSERT OR IGNORE INTO templates (user_id, category, name, amount, updated_at)
+  SELECT user_id, 'fixed', name, amount, updated_at FROM templates WHERE category = 'bills';
+  DELETE FROM templates WHERE category = 'bills';
 `);
 
 export { db, dbPath };

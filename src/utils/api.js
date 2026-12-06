@@ -22,10 +22,13 @@ export const api = {
   deleteEntry: (id) => request(`/api/entries/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   bulkImport: (items) => request('/api/entries/bulk', { method: 'POST', body: JSON.stringify({ items }) }),
   updateFx: (rates) => request('/api/fx', { method: 'PUT', body: JSON.stringify(rates) }),
+  setInitialBalance: (initialBalance, year, month) =>
+    request('/api/networth/initial-balance', { method: 'PUT', body: JSON.stringify({ initialBalance, year, month }) }),
   addNetWorthItem: (payload) => request('/api/networth/items', { method: 'POST', body: JSON.stringify(payload) }),
   deleteNetWorthItem: (id, year, month) =>
     request(`/api/networth/items/${encodeURIComponent(id)}?year=${year}&month=${month}`, { method: 'DELETE' }),
   saveNetWorthSnapshot: (year, month) =>
     request('/api/networth/snapshot', { method: 'POST', body: JSON.stringify({ year, month }) }),
-  restoreBackup: (payload) => request('/api/backup/restore', { method: 'POST', body: JSON.stringify(payload) })
+  restoreBackup: (payload) => request('/api/backup/restore', { method: 'POST', body: JSON.stringify(payload) }),
+  resetAllData: () => request('/api/reset', { method: 'POST' })
 };

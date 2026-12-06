@@ -1,15 +1,46 @@
-export const CATEGORIES = ['fixed', 'bills', 'other', 'income', 'savings'];
-export const PAYABLE_CATEGORIES = new Set(['fixed', 'bills']);
+export const CATEGORIES = ['fixed', 'other', 'income', 'savings'];
+export const PAYABLE_CATEGORIES = new Set(['fixed']);
 
 export const CATEGORY_CONFIG = {
-  fixed: { label: 'Opłaty stałe', short: 'Stałe', hint: 'Raty, kredyt, leasing', placeholder: 'np. Rata kredytu', btnText: '+ Dodaj opłatę', dotClass: 'dot-fixed', btnClass: 'btn-fixed' },
-  bills: { label: 'Rachunki', short: 'Rachunki', hint: 'Prąd, woda, internet, tel.', placeholder: 'np. Prąd / Internet', btnText: '+ Dodaj rachunek', dotClass: 'dot-bills', btnClass: 'btn-bills' },
-  other: { label: 'Wydatki inne', short: 'Inne', hint: 'Zakupy, życie, rozrywka', placeholder: 'np. Zakupy #jedzenie', btnText: '+ Dodaj wydatek', dotClass: 'dot-other', btnClass: 'btn-other' },
-  income: { label: 'Wpływy', short: 'Wpływy', hint: 'Wynagrodzenie, premie', placeholder: 'np. Wynagrodzenie', btnText: '+ Dodaj wpływ', dotClass: 'dot-income', btnClass: 'btn-income' },
-  savings: { label: 'Inwestycje / Zaoszczędzono', short: 'Inwest.', hint: 'Instrument, konto, lokata', placeholder: 'np. ETF / Obligacje', btnText: '+ Dodaj kapitał', dotClass: 'dot-savings', btnClass: 'btn-savings' }
+  fixed: {
+    label: 'Wydatki stałe',
+    short: 'Stałe',
+    hint: 'Raty, leasing, czynsz, prąd, internet, subskrypcje',
+    placeholder: 'np. Czynsz / Rata / Prąd',
+    btnText: '+ Dodaj wydatek stały',
+    dotClass: 'dot-bills',
+    btnClass: 'btn-bills'
+  },
+  other: {
+    label: 'Wydatki bieżące',
+    short: 'Bieżące',
+    hint: 'Zakupy, jedzenie, paliwo, dom, rozrywka',
+    placeholder: 'np. Zakupy #jedzenie',
+    btnText: '+ Dodaj wydatek bieżący',
+    dotClass: 'dot-other',
+    btnClass: 'btn-other'
+  },
+  income: {
+    label: 'Wpływy',
+    short: 'Wpływy',
+    hint: 'Wynagrodzenie, premie, inne przychody',
+    placeholder: 'np. Wynagrodzenie',
+    btnText: '+ Dodaj wpływ',
+    dotClass: 'dot-income',
+    btnClass: 'btn-income'
+  },
+  savings: {
+    label: 'Oszczędności / Inwestycje',
+    short: 'Inwest.',
+    hint: 'Gotówka, ETF, obligacje, akcje (synchronizowane z Majątkiem Netto)',
+    placeholder: 'np. ETF S&P 500 / Obligacje',
+    btnText: '+ Dodaj oszczędność',
+    dotClass: 'dot-savings',
+    btnClass: 'btn-savings'
+  }
 };
 
-export const QUICK_TAGS = ['#jedzenie', '#auto', '#zdrowie', '#zakupy', '#rozrywka'];
+export const QUICK_TAGS = ['#jedzenie', '#auto', '#zdrowie', '#zakupy', '#dom', '#rozrywka'];
 
 export const MONTHS_PL = [
   'Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec',
@@ -116,55 +147,45 @@ export function evaluateAmountExpression(raw) {
 export function getMonthTotals(data, year, month) {
   const bucket = data[getPeriodKey(year, month)];
   const fixedItems = Array.isArray(bucket?.fixed) ? bucket.fixed : [];
-  const billsItems = Array.isArray(bucket?.bills) ? bucket.bills : [];
 
   const fixed = sumItems(fixedItems);
-  const bills = sumItems(billsItems);
   const other = sumItems(bucket?.other);
   const income = sumItems(bucket?.income);
   const savings = sumItems(bucket?.savings);
-  const expenses = fixed + bills + other;
-  const balance = income - expenses;
+  const expenses = fixed + other;
+  // Wolna gotówka pozostała w TYM miesiącu (niezależna od poprzednich miesięcy)
+  const balance = income - expenses - savings;
+  const netBeforeSavings = income - expenses;
 
-  const unpaidTotal =
-    fixedItems.filter((i) => !i.paid).reduce((s, i) => s + (Number(i.amount) || 0), 0) +
-    billsItems.filter((i) => !i.paid).reduce((s, i) => s + (Number(i.amount) || 0), 0);
-  const payableCount = fixedItems.length + billsItems.length;
+  const unpaidTotal = fixedItems
+    .filter((i) => !i.paid)
+    .reduce((s, i) => s + (Number(i.amount) || 0), 0);
+  const payableCount = fixedItems.length;
 
-  return { fixed, bills, other, expenses, income, savings, balance, unpaidTotal, payableCount };
+  return { fixed, other, expenses, income, savings, balance, netBeforeSavings, unpaidTotal, payableCount };
 }
 
-export function getCumulativeBalanceUpTo(data, year, month) {
+export function getCumulativeBalanceUpTo(data, year, month, initialBalance = 0) {
   const targetKey = getPeriodKey(year, month);
-  let total = 0;
+  let total = Number(initialBalance) || 0;
   Object.keys(data || {}).forEach((key) => {
     if (key <= targetKey) {
       const b = data[key];
-      total += sumItems(b?.income) - (sumItems(b?.fixed) + sumItems(b?.bills) + sumItems(b?.other));
+      total += sumItems(b?.income) - (sumItems(b?.fixed) + sumItems(b?.other));
     }
   });
   return total;
 }
 
-export function getCumulativeSavingsUpTo(data, year, month) {
-  const targetKey = getPeriodKey(year, month);
-  let total = 0;
-  Object.keys(data || {}).forEach((key) => {
-    if (key <= targetKey) total += sumItems(data[key]?.savings);
-  });
-  return total;
-}
-
-export function calculateRunway(data, netWorth, year, month) {
-  const cumBalance = Math.max(0, getCumulativeBalanceUpTo(data, year, month));
+export function calculateRunway(data, netWorth, year) {
+  const initialBalance = Number(netWorth?.initialBalance) || 0;
   const assetsTotal = sumItems(netWorth?.assets);
-  const cumSavings = getCumulativeSavingsUpTo(data, year, month);
-  const buffer = assetsTotal > 0 ? cumBalance + assetsTotal : cumBalance + cumSavings;
+  const buffer = initialBalance + assetsTotal;
 
   const essentialMonths = [];
   for (let m = 0; m < 12; m++) {
     const t = getMonthTotals(data, year, m);
-    if (t.fixed + t.bills > 0) essentialMonths.push(t.fixed + t.bills);
+    if (t.fixed > 0) essentialMonths.push(t.fixed);
   }
   const avgEssential =
     essentialMonths.length > 0
@@ -173,18 +194,18 @@ export function calculateRunway(data, netWorth, year, month) {
   return { buffer, avgEssential, monthsCovered: avgEssential > 0 ? buffer / avgEssential : 0 };
 }
 
-export function calculateYearEndForecast(data, year, fallbackMonth) {
+export function calculateYearEndForecast(data, netWorth, year, fallbackMonth) {
   const activeMonths = [];
   let lastActiveMonth = -1;
   for (let m = 0; m < 12; m++) {
     const t = getMonthTotals(data, year, m);
     if (t.income > 0 || t.expenses > 0) {
-      activeMonths.push(t.balance);
+      activeMonths.push(t.netBeforeSavings);
       lastActiveMonth = m;
     }
   }
   const refMonth = lastActiveMonth >= 0 ? lastActiveMonth : fallbackMonth;
-  const currentSaldo = getCumulativeBalanceUpTo(data, year, refMonth);
+  const currentSaldo = getCumulativeBalanceUpTo(data, year, refMonth, netWorth?.initialBalance || 0);
   const remainingMonths = Math.max(0, 11 - refMonth);
   const avgMonthlyNet =
     activeMonths.length > 0
@@ -245,7 +266,7 @@ export function parseCSVText(text) {
   const cleanText = text.replace(/^\uFEFF/, '');
   const rawLines = cleanText.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (rawLines.length < 2) return { headers: [], rows: [] };
-  const sample = rawLines.slice(0, 10).join('\n');
+  const sample = rawLines.slice(0, 15).join('\n');
   const delim = (sample.match(/;/g) || []).length >= (sample.match(/,/g) || []).length ? ';' : ',';
 
   const splitLine = (line) => {
@@ -270,7 +291,13 @@ export function parseCSVText(text) {
 
   const matrix = rawLines.map(splitLine).filter((r) => r.length >= 3);
   if (matrix.length < 2) return { headers: [], rows: [] };
-  let headerIdx = matrix.findIndex((row) => row.some((c) => /data|date|kwota|amount|opis|tytu/i.test(c)));
+  let headerIdx = matrix.findIndex((row) =>
+    row.some((c) => /data księg|data walut|data operacji|data|date/i.test(c)) &&
+    row.some((c) => /kwota|amount|warto/i.test(c))
+  );
+  if (headerIdx < 0) {
+    headerIdx = matrix.findIndex((row) => row.some((c) => /data|date|kwota|amount|opis|tytu/i.test(c)));
+  }
   if (headerIdx < 0) headerIdx = 0;
   return { headers: matrix[headerIdx], rows: matrix.slice(headerIdx + 1).filter((r) => r.some((c) => c !== '')) };
 }
@@ -285,15 +312,17 @@ export function parseBankDate(raw, fallbackYear, fallbackMonth) {
 }
 
 export function parseBankAmount(raw) {
-  const num = parseFloat(String(raw || '').replace(/PLN|EUR|USD|CHF|zł|\s/gi, '').replace(',', '.'));
+  const cleaned = String(raw || '')
+    .replace(/\u00A0/g, '')
+    .replace(/PLN|EUR|USD|CHF|zł|\s/gi, '')
+    .replace(',', '.');
+  const num = parseFloat(cleaned);
   return Number.isFinite(num) ? num : NaN;
 }
 
-export function guessBankCategory(desc, amount) {
-  if (amount > 0) return 'income';
-  const d = desc.toLowerCase();
-  if (/rata|kredyt|leasing|hipotek/.test(d)) return 'fixed';
-  if (/czynsz|prąd|prad|tauron|enea|energa|pge|pgnig|gaz|woda|orange|play|plus|t-mobile|vectra|upc|internet/.test(d)) return 'bills';
-  if (/ikze|ike|obligac|xtb|bossa|etf|oszczęd|oszczed/.test(d)) return 'savings';
-  return 'other';
+// Uproszczona, przewidywalna kategoryzacja:
+// Wszystkie ujemne -> Wydatki bieżące ('other'), wszystkie dodatnie -> Wpływy ('income')
+// Nigdy nie przypisuje automatycznie zakupów sklepowych do Oszczędności / Inwestycji.
+export function guessBankCategory(_desc, amount) {
+  return amount > 0 ? 'income' : 'other';
 }
