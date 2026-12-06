@@ -4,6 +4,24 @@ Nowoczesna, responsywna (**Mobile-First**) aplikacja webowa do zarządzania domo
 
 ---
 
+## Podgląd aplikacji
+
+### Widok miesięczny (Desktop — Dark Mode)
+![Widok miesięczny Finova](screenshots/monthly-dark.png)
+
+### Podsumowanie roczne, prognoza i TOP 5 tagów
+![Podsumowanie roczne Finova](screenshots/annual-dark.png)
+
+### Majątek Netto (Net Worth Tracker)
+![Majątek Netto Finova](screenshots/networth-dark.png)
+
+### Widok mobilny (Mobile-First)
+<p align="center">
+  <img src="screenshots/mobile-dark.png" alt="Widok mobilny Finova" width="340" />
+</p>
+
+---
+
 ## Najważniejsze funkcje
 
 ### 1. Autoryzacja i prywatność użytkowników
@@ -65,6 +83,7 @@ Nowoczesna, responsywna (**Mobile-First**) aplikacja webowa do zarządzania domo
 ├── index.html   # Struktura ekranów (Autoryzacja, Miesięczny, Roczny, Majątek Netto, Modale)
 ├── styles.css   # Motywy Dark/Light (czerń + róż), układ Mobile-First i komponenty Bento Grid
 ├── app.js       # Logika aplikacji, izolacja kont, wykresy SVG, kalkulator, import/eksport CSV i JSON
+├── screenshots/ # Zrzuty ekranu aplikacji do dokumentacji
 └── README.md    # Dokumentacja projektu
 ```
 
