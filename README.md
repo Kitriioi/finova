@@ -1,6 +1,6 @@
 # Finova — Finanse Osobiste
 
-Nowoczesna, responsywna (**Mobile-First**) aplikacja webowa do zarządzania domowym budżetem, inwestycjami oraz majątkiem netto. Działa w 100% lokalnie w przeglądarce, bez backendu i zewnętrznych frameworków, z domyślnym motywem **Dark Mode + róż** oraz opcjonalnym **Trybem jasnym**.
+Nowoczesna, responsywna (**Mobile-First**) aplikacja full-stack (**React + Vite + Express + SQLite**) do zarządzania domowym budżetem, inwestycjami oraz majątkiem netto. Posiada własny serwer hostujący aplikację oraz relacyjną bazę danych **SQLite**, z domyślnym motywem **Dark Mode + róż** oraz opcjonalnym **Trybem jasnym**.
 
 ---
 
@@ -25,8 +25,8 @@ Nowoczesna, responsywna (**Mobile-First**) aplikacja webowa do zarządzania domo
 ## Najważniejsze funkcje
 
 ### 1. Autoryzacja i prywatność użytkowników
-- **Rejestracja i logowanie** (e-mail + hasło hashowane lokalnie przez `SHA-256` + opcjonalne imię).
-- **Pełna izolacja kont** — każdy użytkownik posiada własną, odizolowaną przestrzeń danych w `localStorage` (budżet, szablony, kursy walut, majątek netto).
+- **Rejestracja i logowanie** (e-mail + hasło hashowane po stronie serwera algorytmem `crypto.scryptSync` z losową solą + sesje w ciasteczkach `HttpOnly`).
+- **Pełna izolacja kont w bazie SQLite** — każdy użytkownik posiada własne, odizolowane rekordy powiązane z `user_id` (budżet, szablony, kursy walut, majątek netto).
 - **Tryb dyskretny** — przycisk oka w górnym pasku jednym kliknięciem maskuje wszystkie kwoty w aplikacji na `•••• PLN`.
 
 ### 2. Widok miesięczny (Bento Grid — 5 kolumn)
@@ -70,9 +70,10 @@ Nowoczesna, responsywna (**Mobile-First**) aplikacja webowa do zarządzania domo
 
 ## Technologie
 
-- **HTML5** — semantyczna struktura i dostępność (ARIA).
-- **CSS3** — architektura Mobile-First, CSS Custom Properties (Dark / Light Mode), Flexbox & CSS Grid.
-- **Vanilla JavaScript (ES6+)** — brak zależności, własne interaktywne wykresy SVG, bezpieczny parser matematyczny (bez `eval()`), Web Crypto API (`SHA-256`), `localStorage` oraz integracja z publicznym API NBP.
+- **Frontend:** **React 19** + **Vite 6** + **CSS3** (architektura Mobile-First, CSS Custom Properties, Dark/Light Mode, własne interaktywne wykresy SVG).
+- **Backend (Hostowanie serwera):** **Node.js** + **Express 5** — REST API (`/api/*`) oraz serwowanie zbudowanego frontendu React (`dist/`).
+- **Baza danych:** **SQLite** (natywny moduł `node:sqlite`, tryb `WAL`, klucze obce `FOREIGN KEY`, transakcje) zapisywana w pliku `data/finova.db`.
+- **Bezpieczeństwo:** Hashowanie haseł `scryptSync` + `timingSafeEqual`, sesje w bazie SQLite + ciasteczka `HttpOnly` (`SameSite=Lax`), bezpieczny parser matematyczny bez `eval()`.
 
 ---
 
@@ -80,30 +81,57 @@ Nowoczesna, responsywna (**Mobile-First**) aplikacja webowa do zarządzania domo
 
 ```text
 .
-├── index.html   # Struktura ekranów (Autoryzacja, Miesięczny, Roczny, Majątek Netto, Modale)
-├── styles.css   # Motywy Dark/Light (czerń + róż), układ Mobile-First i komponenty Bento Grid
-├── app.js       # Logika aplikacji, izolacja kont, wykresy SVG, kalkulator, import/eksport CSV i JSON
-├── screenshots/ # Zrzuty ekranu aplikacji do dokumentacji
-└── README.md    # Dokumentacja projektu
+├── server/
+│   ├── db.js                  # Inicjalizacja bazy SQLite (tabele: users, sessions, entries, templates, fx_rates, networth_*)
+│   ├── auth.js                # Hashowanie haseł (scrypt), obsługa sesji i middleware requireAuth
+│   └── index.js               # Serwer Express: REST API + hostowanie zbudowanej aplikacji React (dist/)
+├── src/
+│   ├── components/
+│   │   ├── AuthScreen.jsx     # Ekran logowania i rejestracji
+│   │   ├── Topbar.jsx         # Nawigacja, przełącznik widoków, okres, waluty, szukaj, tryb dyskretny, motyw
+│   │   ├── MonthlyView.jsx    # Widok miesięczny: wykres pierścieniowy, KPI, 50/30/20, Runway, 5 kolumn
+│   │   ├── CategoryColumn.jsx # Kolumna kategorii z szablonami, kalkulatorem, walutami, cyklicznością i checkboxem Opłacone
+│   │   ├── AnnualView.jsx     # Podsumowanie roczne, symulator końca roku, TOP 5 tagów, wykres 12 mies., eksport/import
+│   │   ├── NetWorthView.jsx   # Majątek Netto (Aktywa, Pasywa, krzywa wzrostu)
+│   │   └── Modals.jsx         # Wyszukiwarka globalna, Kursy walut (NBP), Import z wyciągu bankowego CSV
+│   ├── utils/
+│   │   ├── api.js             # Klient REST API
+│   │   └── finance.js         # Obliczenia, parser matematyczny, tagi, eksport/import CSV
+│   ├── App.jsx                # Główny komponent aplikacji
+│   ├── main.jsx               # Punkt wejścia React
+│   └── styles.css             # Motywy Dark/Light (czerń + róż) i responsywny Bento Grid
+├── screenshots/               # Zrzuty ekranu aplikacji
+├── index.html                 # Szablon HTML dla Vite
+├── vite.config.js             # Konfiguracja Vite (z proxy /api w trybie dev)
+└── package.json               # Skrypty build / start / dev
 ```
 
 ---
 
-## Uruchomienie lokalne
+## Uruchomienie lokalne (Wymagany Node.js 22.5+ / 24+ / 26+)
 
-Aplikacja nie wymaga budowania ani instalowania paczek (`node_modules`).
-
-1. **Bezpośrednio w przeglądarce:** otwórz plik `index.html`.
-2. **Lub przez lokalny serwer HTTP** (zalecane, aby w pełni korzystać z `crypto.subtle` oraz pobierania kursów NBP):
-
+1. Zainstaluj zależności:
 ```bash
-python3 -m http.server 8765
+npm install
 ```
 
-Następnie otwórz w przeglądarce: `http://localhost:8765`.
+2. Zbuduj frontend React:
+```bash
+npm run build
+```
+
+3. Uruchom serwer (hostuje zarówno aplikację React, jak i API + bazę SQLite):
+```bash
+npm start
+```
+
+Aplikacja będzie dostępna pod adresem: **http://localhost:3000**  
+Plik bazy danych SQLite zostanie automatycznie utworzony w `data/finova.db`.
+
+*(Tryb developerski z hot-reload: w jednym terminalu `npm run dev:server`, w drugim `npm run dev:client` → `http://localhost:5173`.)*
 
 ---
 
 ## Prywatność danych
 
-Wszystkie dane finansowe oraz hashe haseł przechowywane są wyłącznie lokalnie w `localStorage` Twojej przeglądarki. Żadne dane finansowe nie są wysyłane na zewnętrzne serwery (jedynym opcjonalnym zapytaniem sieciowym jest pobranie oficjalnych kursów walut z publicznego API `api.nbp.pl` po kliknięciu przycisku *Pobierz kursy NBP*).
+Wszystkie dane finansowe, sesje i zasolone hashe haseł zapisywane są w Twojej własnej, lokalnej bazie danych **SQLite** (`data/finova.db`). Plik bazy jest wykluczony z gita (`.gitignore`). Jedynym opcjonalnym zapytaniem zewnętrznym jest pobranie oficjalnych kursów walut z publicznego API `api.nbp.pl`.
